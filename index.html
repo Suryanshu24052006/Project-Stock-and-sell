@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PortLedger — DSA-driven stock &amp; portfolio ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,900&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --ink:#12211D;
+    --panel:#1B322C;
+    --panel-raised:#234038;
+    --rule:#3E5850;
+    --paper:#EDE7D9;
+    --muted:#93A69C;
+    --brass:#CB9A54;
+    --brass-bright:#E4BD82;
+    --brass-soft:rgba(203,154,84,0.14);
+    --gain:#8FBB9C;
+    --loss:#D98D78;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    background:var(--ink);
+    color:var(--paper);
+    font-family:'IBM Plex Sans',sans-serif;
+    line-height:1.5;
+  }
+  ::selection{background:var(--brass-soft);}
+  a{color:var(--brass-bright);}
+  .wrap{max-width:980px;margin:0 auto;padding:0 28px 120px;}
+
+  /* ---------- header ---------- */
+  header.hero{
+    padding:72px 0 48px;
+    border-bottom:1px solid var(--rule);
+    animation:rise .6s ease both;
+  }
+  .kicker{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    letter-spacing:.18em;
+    text-transform:uppercase;
+    color:var(--brass);
+    margin:0 0 14px;
+  }
+  h1.wordmark{
+    font-family:'Fraunces',serif;
+    font-weight:900;
+    font-size:clamp(40px,7vw,64px);
+    margin:0 0 14px;
+    letter-spacing:-0.01em;
+  }
+  .hero p.lede{
+    max-width:600px;
+    color:var(--muted);
+    font-size:16px;
+    margin:0 0 28px;
+  }
+  .hero-stats{
+    display:flex;
+    gap:32px;
+    flex-wrap:wrap;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;
+    color:var(--muted);
+  }
+  .hero-stats b{color:var(--paper);font-weight:600;}
+
+  /* ---------- ledger entries ---------- */
+  .entry{
+    display:grid;
+    grid-template-columns:64px 1fr;
+    gap:24px;
+    padding:56px 0;
+    border-bottom:1px solid var(--rule);
+  }
+  .entry:last-of-type{border-bottom:none;}
+  .entry-num{
+    font-family:'IBM Plex Mono',monospace;
+    color:var(--muted);
+    font-size:13px;
+    padding-top:6px;
+  }
+  .entry-head{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:20px;
+    flex-wrap:wrap;
+    margin-bottom:8px;
+  }
+  .entry-title-group h2{
+    font-family:'Fraunces',serif;
+    font-weight:600;
+    font-size:28px;
+    margin:0 0 6px;
+  }
+  .entry-title-group p{
+    margin:0;
+    color:var(--muted);
+    font-size:14.5px;
+    max-width:520px;
+  }
+
+  /* stamp badge — the signature element */
+  .stamp{
+    flex-shrink:0;
+    border:1.5px solid var(--brass);
+    border-radius:50%;
+    width:104px;
+    height:104px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    transform:rotate(-4deg);
+    position:relative;
+    color:var(--brass-bright);
+    font-family:'IBM Plex Mono',monospace;
+    animation:stamp-in .5s ease both;
+    animation-delay:.15s;
+  }
+  .stamp::before{
+    content:"";
+    position:absolute;
+    inset:6px;
+    border:1px solid var(--brass);
+    border-radius:50%;
+    opacity:.55;
+  }
+  .stamp .big-o{font-size:13px;font-weight:600;letter-spacing:.02em;}
+  .stamp .struct-name{font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;margin-top:4px;opacity:.85;}
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--rule);
+    border-radius:10px;
+    padding:22px 24px;
+    margin-top:18px;
+  }
+  .panel + .panel{margin-top:14px;}
+
+  label{
+    display:block;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--muted);
+    margin-bottom:6px;
+  }
+  select, input[type=text], input[type=number]{
+    background:var(--ink);
+    border:1px solid var(--rule);
+    color:var(--paper);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:14px;
+    padding:9px 11px;
+    border-radius:6px;
+    width:100%;
+  }
+  select:focus, input:focus{outline:2px solid var(--brass);outline-offset:1px;}
+  .row{display:flex;gap:14px;flex-wrap:wrap;}
+  .row > div{flex:1;min-width:120px;}
+  .field-inline{display:flex;align-items:center;gap:10px;margin-bottom:0;}
+
+  button{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;
+    letter-spacing:.04em;
+    background:var(--brass);
+    color:var(--ink);
+    border:none;
+    padding:10px 18px;
+    border-radius:6px;
+    cursor:pointer;
+    font-weight:600;
+    transition:transform .08s ease, background .15s ease;
+  }
+  button:hover{background:var(--brass-bright);}
+  button:active{transform:scale(.96) translateY(1px);}
+  button.ghost{
+    background:transparent;
+    border:1px solid var(--rule);
+    color:var(--paper);
+  }
+  button.ghost:hover{border-color:var(--brass);color:var(--brass-bright);background:transparent;}
+  button.small{padding:6px 12px;font-size:12px;}
+  .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;}
+
+  .chip{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12.5px;
+    border:1px solid var(--rule);
+    padding:6px 12px;
+    border-radius:20px;
+    cursor:pointer;
+    background:var(--ink);
+    color:var(--paper);
+    transition:border-color .15s ease, color .15s ease;
+  }
+  .chip:hover{border-color:var(--brass);color:var(--brass-bright);}
+  .chip.active{border-color:var(--brass);background:var(--brass-soft);color:var(--brass-bright);}
+  .chip-row{display:flex;flex-wrap:wrap;gap:8px;}
+
+  .readout{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:14px;
+    margin-top:14px;
+    padding-top:14px;
+    border-top:1px dashed var(--rule);
+    color:var(--paper);
+  }
+  .readout .label{color:var(--muted);}
+  .readout .gain{color:var(--gain);}
+  .readout .loss{color:var(--loss);}
+
+  table{width:100%;border-collapse:collapse;font-family:'IBM Plex Mono',monospace;font-size:13px;margin-top:10px;}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);}
+  th{color:var(--muted);font-weight:500;text-transform:uppercase;font-size:11px;letter-spacing:.06em;}
+
+  .ordered-list{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;}
+  .ordered-list li{
+    display:flex;align-items:center;gap:12px;
+    font-family:'IBM Plex Mono',monospace;font-size:13.5px;
+    padding:8px 12px;background:var(--ink);border-radius:6px;border:1px solid var(--rule);
+  }
+  .ordered-list li .slot{color:var(--muted);width:18px;}
+  .ordered-list li.mru{border-color:var(--brass);}
+
+  canvas#priceChart{max-height:280px;}
+
+  footer{
+    padding-top:48px;
+    color:var(--muted);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    text-align:center;
+  }
+
+  @keyframes rise{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+  @keyframes stamp-in{from{opacity:0;transform:rotate(-4deg) scale(.8);}to{opacity:1;transform:rotate(-4deg) scale(1);}}
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important;transition:none !important;}
+  }
+  @media (max-width:640px){
+    .entry{grid-template-columns:1fr;}
+    .entry-num{display:none;}
+    .stamp{width:84px;height:84px;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <p class="kicker">Portfolio &amp; Stock Management Engine</p>
+    <h1 class="wordmark">PortLedger</h1>
+    <p class="lede">Seven data structures, each carrying one real job in a stock &amp; portfolio system — from reading a price tape to caching a watchlist. Every number on this page is computed live by the algorithm named next to it.</p>
+    <div class="hero-stats">
+      <span><b id="stat-tickers">—</b> tickers tracked</span>
+      <span><b>7</b> structures wired end-to-end</span>
+      <span><b>FastAPI</b> + vanilla JS, no build step</span>
+    </div>
+  </header>
+
+  <!-- ENTRY 01 — TECHNICAL LEDGER -->
+  <section class="entry">
+    <div class="entry-num">01</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Technical Ledger</h2>
+          <p>Reads a price tape and marks how long each close has held, and how long until it's broken — the stock span problem, applied.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(n)</span><span class="struct-name">Monotonic Stack</span></div>
+      </div>
+      <div class="panel">
+        <div class="row">
+          <div>
+            <label for="ticker-select">Ticker</label>
+            <select id="ticker-select"></select>
+          </div>
+          <div>
+            <label for="overlay-select">Overlay</label>
+            <select id="overlay-select">
+              <option value="span">Span (days held ≤ today)</option>
+              <option value="resistance">Days until higher price</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="priceChart" style="margin-top:18px;"></canvas>
+        <div class="readout" id="span-readout">Loading price tape…</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 02 — TRADE SIMULATOR -->
+  <section class="entry">
+    <div class="entry-num">02</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Trade Simulator</h2>
+          <p>Five ways to trade the same tape. Pick a constraint, and the DP recomputes the provably optimal result under it.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(n·k)</span><span class="struct-name">Dynamic Programming</span></div>
+      </div>
+      <div class="panel">
+        <div class="row">
+          <div>
+            <label for="strategy-select">Strategy</label>
+            <select id="strategy-select">
+              <option value="single">Single transaction</option>
+              <option value="unlimited">Unlimited transactions</option>
+              <option value="cooldown">Unlimited + 1-day cooldown</option>
+              <option value="fee">Unlimited + flat fee</option>
+              <option value="k_transactions">At most k transactions</option>
+            </select>
+          </div>
+          <div id="fee-field" style="display:none;">
+            <label for="fee-input">Fee per trade</label>
+            <input type="number" id="fee-input" value="1" step="0.5" />
+          </div>
+          <div id="k-field" style="display:none;">
+            <label for="k-input">k</label>
+            <input type="number" id="k-input" value="2" min="1" max="10" />
+          </div>
+        </div>
+        <div class="actions">
+          <button id="run-sim-btn">Run simulation</button>
+          <button class="ghost small" id="clear-sim-btn">Clear markers</button>
+        </div>
+        <div class="readout" id="sim-readout">Runs against the ticker selected above in Entry 01.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 03 — PORTFOLIO OPTIMIZER -->
+  <section class="entry">
+    <div class="entry-num">03</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Portfolio Optimizer</h2>
+          <p>Given a budget and a risk ceiling, choose the subset of candidates with the highest combined expected return. Cost and risk are abstract demo units, not currency.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(n·B·R)</span><span class="struct-name">0/1 Knapsack</span></div>
+      </div>
+      <div class="panel">
+        <table id="stock-options-table">
+          <thead><tr><th>Symbol</th><th>Cost</th><th>Risk</th><th>Return</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="actions">
+          <button class="ghost small" id="add-row-btn">+ Add candidate</button>
+        </div>
+        <div class="row" style="margin-top:16px;">
+          <div>
+            <label for="budget-input">Budget</label>
+            <input type="number" id="budget-input" value="10" min="1" max="200" />
+          </div>
+          <div>
+            <label for="risklimit-input">Risk limit</label>
+            <input type="number" id="risklimit-input" value="8" min="0" max="100" />
+          </div>
+        </div>
+        <div class="actions">
+          <button id="optimize-btn">Optimize allocation</button>
+        </div>
+        <div class="readout" id="optimize-readout"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 04 — NAV LEDGER -->
+  <section class="entry">
+    <div class="entry-num">04</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>NAV Ledger</h2>
+          <p>Every day's value change is one point update. Asking "what changed between day X and Y" is a range-sum query — O(log n) instead of re-summing the whole ledger.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(log n)</span><span class="struct-name">Fenwick Tree</span></div>
+      </div>
+      <div class="panel">
+        <label>Seeded entries (day → net change)</label>
+        <div class="chip-row" id="nav-seed-display"></div>
+        <div class="row" style="margin-top:18px;">
+          <div>
+            <label for="nav-day-input">Record day</label>
+            <input type="number" id="nav-day-input" value="6" min="0" max="364" />
+          </div>
+          <div>
+            <label for="nav-delta-input">Delta</label>
+            <input type="number" id="nav-delta-input" value="120" step="1" />
+          </div>
+        </div>
+        <div class="actions"><button class="ghost small" id="nav-record-btn">Record entry</button></div>
+        <div class="row" style="margin-top:18px;">
+          <div>
+            <label for="nav-start-input">Range start (day)</label>
+            <input type="number" id="nav-start-input" value="0" min="0" max="364" />
+          </div>
+          <div>
+            <label for="nav-end-input">Range end (day)</label>
+            <input type="number" id="nav-end-input" value="6" min="0" max="364" />
+          </div>
+        </div>
+        <div class="actions"><button id="nav-query-btn">Query range</button></div>
+        <div class="readout" id="nav-readout"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 05 — DIVERSIFICATION TREE -->
+  <section class="entry">
+    <div class="entry-num">05</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Diversification Tree</h2>
+          <p>Builds a correlation graph over the tickers you pick, then finds the spanning tree of least total correlation — a quick read on which names actually add diversification.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(V²)</span><span class="struct-name">Prim's MST</span></div>
+      </div>
+      <div class="panel">
+        <label>Select at least two tickers</label>
+        <div class="chip-row" id="diversify-chips"></div>
+        <div class="actions"><button id="diversify-btn">Compute diversification tree</button></div>
+        <svg id="mst-svg" width="100%" height="260" style="margin-top:8px;"></svg>
+        <div class="readout" id="diversify-readout"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 06 — WATCHLIST CACHE -->
+  <section class="entry">
+    <div class="entry-num">06</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Watchlist Cache</h2>
+          <p>Capacity 5, most-recently-viewed first. Click a ticker to "view" it and watch the least recently viewed one fall off the bottom.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(1)</span><span class="struct-name">LRU Cache</span></div>
+      </div>
+      <div class="panel">
+        <label>Click to view</label>
+        <div class="chip-row" id="watchlist-chips"></div>
+        <ul class="ordered-list" id="watchlist-list"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ENTRY 07 — TOP MOVERS -->
+  <section class="entry">
+    <div class="entry-num">07</div>
+    <div>
+      <div class="entry-head">
+        <div class="entry-title-group">
+          <h2>Top Movers</h2>
+          <p>Leaderboard over today's percentage change, kept with a bounded min-heap rather than a full sort.</p>
+        </div>
+        <div class="stamp"><span class="big-o">O(n log k)</span><span class="struct-name">Min-Heap</span></div>
+      </div>
+      <div class="panel">
+        <div class="row">
+          <div>
+            <table><thead><tr><th colspan="2">Gainers</th></tr></thead><tbody id="gainers-body"></tbody></table>
+          </div>
+          <div>
+            <table><thead><tr><th colspan="2">Losers</th></tr></thead><tbody id="losers-body"></tbody></table>
+          </div>
+        </div>
+        <div class="actions"><button class="ghost small" id="movers-refresh-btn">Refresh leaderboard</button></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>PortLedger — built for portfolio review, not for real trading decisions. Prices are synthetic.</footer>
+</div>
+
+<script>
+const API = ""; // same-origin, served by FastAPI at /app
+let TICKERS = [];
+let currentPrices = [];
+let currentSpan = [];
+let currentResistance = [];
+let chart = null;
+
+async function api(path, opts) {
+  const res = await fetch(API + path, opts);
+  if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  return res.json();
+}
+
+function fmt(n) { return Number(n).toLocaleString(undefined, {maximumFractionDigits: 2}); }
+
+/* ---------- ENTRY 01: technical ledger ---------- */
+async function loadTicker(symbol) {
+  const [priceData, spanData, resData] = await Promise.all([
+    api(`/stocks/${symbol}/prices`),
+    api(`/stocks/${symbol}/span`),
+    api(`/stocks/${symbol}/resistance`),
+  ]);
+  currentPrices = priceData.prices;
+  currentSpan = spanData.span;
+  currentResistance = resData.days_until_higher;
+  renderChart();
+  renderSpanReadout();
+}
+
+function overlayData() {
+  const which = document.getElementById('overlay-select').value;
+  return which === 'span' ? currentSpan : currentResistance;
+}
+
+function renderChart() {
+  const ctx = document.getElementById('priceChart');
+  const labels = currentPrices.map((_, i) => i);
+  if (chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Price',
+          data: currentPrices,
+          borderColor: '#CB9A54',
+          backgroundColor: 'rgba(203,154,84,0.08)',
+          pointRadius: 0,
+          borderWidth: 2,
+          yAxisID: 'y',
+          tension: 0.15,
+          fill: true,
+        },
+        {
+          label: 'Overlay',
+          data: overlayData(),
+          type: 'bar',
+          backgroundColor: 'rgba(147,166,156,0.35)',
+          yAxisID: 'y1',
+        },
+        {
+          label: 'Trades',
+          data: [],
+          type: 'scatter',
+          pointRadius: 6,
+          pointBackgroundColor: [],
+          yAxisID: 'y',
+          showLine: false,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      interaction: {mode: 'index', intersect: false},
+      scales: {
+        x: {ticks: {color: '#93A69C', maxTicksLimit: 10}, grid: {color: '#3E5850'}},
+        y: {ticks: {color: '#93A69C'}, grid: {color: '#3E5850'}},
+        y1: {position: 'right', ticks: {color: '#93A69C'}, grid: {display: false}},
+      },
+      plugins: {legend: {labels: {color: '#EDE7D9', font: {family: 'IBM Plex Mono'}}}},
+    },
+  });
+}
+
+function renderSpanReadout() {
+  const which = document.getElementById('overlay-select').value;
+  const data = overlayData();
+  const last = data[data.length - 1];
+  const label = which === 'span' ? 'Current span (days held ≤ today)' : 'Days until a higher price appears';
+  document.getElementById('span-readout').innerHTML =
+    `<span class="label">${label}:</span> ${last}`;
+}
+
+document.getElementById('overlay-select').addEventListener('change', () => {
+  renderChart();
+  renderSpanReadout();
+});
+document.getElementById('ticker-select').addEventListener('change', (e) => loadTicker(e.target.value));
+
+/* ---------- ENTRY 02: trade simulator ---------- */
+document.getElementById('strategy-select').addEventListener('change', (e) => {
+  document.getElementById('fee-field').style.display = e.target.value === 'fee' ? 'block' : 'none';
+  document.getElementById('k-field').style.display = e.target.value === 'k_transactions' ? 'block' : 'none';
+});
+
+document.getElementById('run-sim-btn').addEventListener('click', async () => {
+  const symbol = document.getElementById('ticker-select').value;
+  const strategy = document.getElementById('strategy-select').value;
+  const body = {symbol, strategy};
+  if (strategy === 'fee') body.fee = parseFloat(document.getElementById('fee-input').value);
+  if (strategy === 'k_transactions') body.k = parseInt(document.getElementById('k-input').value);
+
+  const result = await api('/analytics/optimal-trades', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+  });
+
+  const profitClass = result.max_profit >= 0 ? 'gain' : 'loss';
+  let html = `<span class="label">Max profit:</span> <span class="${profitClass}">${fmt(result.max_profit)}</span>`;
+  if (result.note) html += `<br><span class="label">Note:</span> ${result.note}`;
+  if (result.trades && result.trades.length) html += `<br><span class="label">Trades:</span> ${result.trades.map(t => `buy@${t[0]}→sell@${t[1]}`).join(', ')}`;
+  document.getElementById('sim-readout').innerHTML = html;
+
+  const pts = [];
+  const colors = [];
+  (result.trades || []).forEach(([buy, sell]) => {
+    pts.push({x: buy, y: currentPrices[buy]}); colors.push('#8FBB9C');
+    pts.push({x: sell, y: currentPrices[sell]}); colors.push('#D98D78');
+  });
+  chart.data.datasets[2].data = pts;
+  chart.data.datasets[2].pointBackgroundColor = colors;
+  chart.update();
+});
+
+document.getElementById('clear-sim-btn').addEventListener('click', () => {
+  chart.data.datasets[2].data = [];
+  chart.update();
+  document.getElementById('sim-readout').textContent = 'Runs against the ticker selected above in Entry 01.';
+});
+
+/* ---------- ENTRY 03: portfolio optimizer ---------- */
+const defaultCandidates = [
+  {symbol: 'AAPL', cost: 4, risk: 3, expected_return: 6},
+  {symbol: 'GOOG', cost: 3, risk: 2, expected_return: 4},
+  {symbol: 'TSLA', cost: 5, risk: 6, expected_return: 8},
+  {symbol: 'KO', cost: 2, risk: 1, expected_return: 2.5},
+];
+
+function addCandidateRow(c = {symbol: '', cost: 3, risk: 2, expected_return: 3}) {
+  const tbody = document.querySelector('#stock-options-table tbody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><input type="text" value="${c.symbol}" class="cand-symbol" style="width:80px;"></td>
+    <td><input type="number" value="${c.cost}" class="cand-cost" style="width:60px;"></td>
+    <td><input type="number" value="${c.risk}" class="cand-risk" style="width:60px;"></td>
+    <td><input type="number" value="${c.expected_return}" class="cand-return" style="width:70px;"></td>
+    <td><button class="ghost small remove-row">✕</button></td>`;
+  tr.querySelector('.remove-row').addEventListener('click', () => tr.remove());
+  tbody.appendChild(tr);
+}
+defaultCandidates.forEach(addCandidateRow);
+document.getElementById('add-row-btn').addEventListener('click', () => addCandidateRow());
+
+document.getElementById('optimize-btn').addEventListener('click', async () => {
+  const rows = [...document.querySelectorAll('#stock-options-table tbody tr')];
+  const stocks = rows.map(r => ({
+    symbol: r.querySelector('.cand-symbol').value.toUpperCase() || 'N/A',
+    cost: parseInt(r.querySelector('.cand-cost').value),
+    risk: parseInt(r.querySelector('.cand-risk').value),
+    expected_return: parseFloat(r.querySelector('.cand-return').value),
+  }));
+  const budget = parseInt(document.getElementById('budget-input').value);
+  const risk_limit = parseInt(document.getElementById('risklimit-input').value);
+
+  try {
+    const result = await api('/portfolio/optimize', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({stocks, budget, risk_limit}),
+    });
+    document.getElementById('optimize-readout').innerHTML =
+      `<span class="label">Selected:</span> ${result.selected_symbols.join(', ') || '(none fit)'}<br>` +
+      `<span class="label">Expected return:</span> <span class="gain">${fmt(result.expected_return)}</span><br>` +
+      `<span class="label">Budget used:</span> ${result.budget_used} / ${budget} &nbsp;·&nbsp; <span class="label">Risk used:</span> ${result.risk_used} / ${risk_limit}`;
+  } catch (e) {
+    document.getElementById('optimize-readout').innerHTML = `<span class="loss">${e.message}</span>`;
+  }
+});
+
+/* ---------- ENTRY 04: NAV ledger (Fenwick tree) ---------- */
+const navSeed = [[0, 500], [2, -120], [4, 300], [6, 80], [9, -60]];
+
+async function seedNav() {
+  for (const [day, delta] of navSeed) {
+    await api('/portfolio/nav/update', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({day, delta}),
+    });
+  }
+  document.getElementById('nav-seed-display').innerHTML =
+    navSeed.map(([d, v]) => `<span class="chip">day ${d}: ${v > 0 ? '+' : ''}${v}</span>`).join('');
+}
+
+document.getElementById('nav-record-btn').addEventListener('click', async () => {
+  const day = parseInt(document.getElementById('nav-day-input').value);
+  const delta = parseFloat(document.getElementById('nav-delta-input').value);
+  await api('/portfolio/nav/update', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({day, delta}),
+  });
+  document.getElementById('nav-readout').innerHTML = `<span class="label">Recorded:</span> day ${day}, delta ${delta}`;
+});
+
+document.getElementById('nav-query-btn').addEventListener('click', async () => {
+  const start_day = parseInt(document.getElementById('nav-start-input').value);
+  const end_day = parseInt(document.getElementById('nav-end-input').value);
+  const result = await api(`/portfolio/nav/range?start_day=${start_day}&end_day=${end_day}`);
+  const cls = result.net_change >= 0 ? 'gain' : 'loss';
+  document.getElementById('nav-readout').innerHTML =
+    `<span class="label">Net change, day ${start_day}→${end_day}:</span> <span class="${cls}">${result.net_change >= 0 ? '+' : ''}${fmt(result.net_change)}</span>`;
+});
+
+/* ---------- ENTRY 05: diversification tree (MST) ---------- */
+let selectedForDiversify = new Set();
+
+function renderDiversifyChips() {
+  const el = document.getElementById('diversify-chips');
+  el.innerHTML = TICKERS.map(t =>
+    `<span class="chip ${selectedForDiversify.has(t) ? 'active' : ''}" data-t="${t}">${t}</span>`
+  ).join('');
+  el.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+    const t = chip.dataset.t;
+    selectedForDiversify.has(t) ? selectedForDiversify.delete(t) : selectedForDiversify.add(t);
+    renderDiversifyChips();
+  }));
+}
+
+document.getElementById('diversify-btn').addEventListener('click', async () => {
+  const symbols = [...selectedForDiversify];
+  if (symbols.length < 2) {
+    document.getElementById('diversify-readout').innerHTML = `<span class="loss">Pick at least two tickers.</span>`;
+    return;
+  }
+  const result = await api('/analytics/diversify', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({symbols}),
+  });
+  drawMst(symbols, result.tree_edges);
+  document.getElementById('diversify-readout').innerHTML =
+    result.tree_edges.map(e => `${e.stock_a} — ${e.stock_b} &nbsp;<span class="label">|corr|=</span>${e.correlation}`).join('<br>') +
+    `<br><span class="label" style="display:block;margin-top:8px;">${result.note}</span>`;
+});
+
+function drawMst(symbols, edges) {
+  const svg = document.getElementById('mst-svg');
+  const w = svg.clientWidth || 600, h = 260, cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 50;
+  const pos = {};
+  symbols.forEach((s, i) => {
+    const angle = (2 * Math.PI * i) / symbols.length - Math.PI / 2;
+    pos[s] = {x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle)};
+  });
+  let svgContent = '';
+  edges.forEach(e => {
+    const a = pos[e.stock_a], b = pos[e.stock_b];
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    svgContent += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#CB9A54" stroke-width="1.5" />`;
+    svgContent += `<text x="${mx}" y="${my}" fill="#93A69C" font-size="10" font-family="IBM Plex Mono" text-anchor="middle">${e.correlation}</text>`;
+  });
+  symbols.forEach(s => {
+    const p = pos[s];
+    svgContent += `<circle cx="${p.x}" cy="${p.y}" r="20" fill="#1B322C" stroke="#CB9A54" stroke-width="1.5" />`;
+    svgContent += `<text x="${p.x}" y="${p.y + 4}" fill="#EDE7D9" font-size="11" font-family="IBM Plex Mono" text-anchor="middle">${s}</text>`;
+  });
+  svg.innerHTML = svgContent;
+}
+
+/* ---------- ENTRY 06: watchlist (LRU) ---------- */
+function renderWatchlistChips() {
+  document.getElementById('watchlist-chips').innerHTML = TICKERS.map(t =>
+    `<span class="chip" data-t="${t}">${t}</span>`
+  ).join('');
+  document.querySelectorAll('#watchlist-chips .chip').forEach(chip =>
+    chip.addEventListener('click', () => viewTicker(chip.dataset.t))
+  );
+}
+
+async function viewTicker(symbol) {
+  const result = await api(`/watchlist/view/${symbol}`, {method: 'POST'});
+  renderWatchlist(result.recently_viewed);
+}
+
+function renderWatchlist(list) {
+  document.getElementById('watchlist-list').innerHTML = list.map((s, i) =>
+    `<li class="${i === 0 ? 'mru' : ''}"><span class="slot">${i + 1}</span>${s}${i === 0 ? ' <span class="label">← most recent</span>' : ''}</li>`
+  ).join('') || '<li><span class="label">No tickers viewed yet.</span></li>';
+}
+
+/* ---------- ENTRY 07: top movers (heap) ---------- */
+async function loadMovers() {
+  const result = await api('/stocks/movers/top?k=3');
+  document.getElementById('gainers-body').innerHTML = result.gainers.map(([s, p]) =>
+    `<tr><td>${s}</td><td class="gain">+${p}%</td></tr>`).join('');
+  document.getElementById('losers-body').innerHTML = result.losers.map(([s, p]) =>
+    `<tr><td>${s}</td><td class="loss">${p}%</td></tr>`).join('');
+}
+document.getElementById('movers-refresh-btn').addEventListener('click', loadMovers);
+
+/* ---------- init ---------- */
+async function init() {
+  const {tickers} = await api('/stocks');
+  TICKERS = tickers;
+  document.getElementById('stat-tickers').textContent = tickers.length;
+  document.getElementById('ticker-select').innerHTML = tickers.map(t => `<option value="${t}">${t}</option>`).join('');
+  await loadTicker(tickers[0]);
+  renderDiversifyChips();
+  renderWatchlistChips();
+  await seedNav();
+  await loadMovers();
+}
+init();
+</script>
+</body>
+</html>
