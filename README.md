@@ -7,8 +7,6 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-> Replace `YOUR_USERNAME` in the badge URL above once this is pushed.
-
 ## What this is
 
 PortLedger is a small but complete stock/portfolio management system — price history, technical analysis, trade simulation, portfolio allocation, NAV tracking, diversification analysis, a watchlist, and a leaderboard. Every one of those seven features is backed by a specific, deliberately-chosen data structure or algorithm, picked because it's the right tool for that job, not retrofitted after the fact.
@@ -88,7 +86,3 @@ portledger/
 - Persist NAV/watchlist state (currently in-memory, resets on restart)
 - Real trade-day reconstruction for the cooldown/fee/k-transaction DP variants (currently profit-only)
 - Swap the O(V²) Prim's for a heap-based version once portfolio sizes justify it
-
-## License
-
-MIT — see [LICENSE](LICENSE).
