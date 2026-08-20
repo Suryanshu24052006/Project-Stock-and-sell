@@ -500,15 +500,56 @@ let currentResistance = [];
 let chart = null;
 
 async function api(path, opts) {
-  const res = await fetch(API + path, opts);
-  if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  let res;
+  try {
+    res = await fetch(API + path, opts);
+  } catch (netErr) {
+    throw new Error('Cannot reach the API — is the server running?');
+  }
+  if (!res.ok) {
+    // The old code did `(await res.json()).detail` unconditionally, so a
+    // non-JSON error body (a 500 HTML page, a bare 404) threw a JSON
+    // parse error and buried the real status.
+    let detail = res.statusText || `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body && body.detail) {
+        detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      }
+    } catch (_) { /* body was not JSON; keep the status text */ }
+    throw new Error(detail);
+  }
   return res.json();
+}
+
+// Every handler below used to be a bare async function with no catch, so
+// an API failure produced an unhandled promise rejection and a dashboard
+// that just silently stopped updating.
+function showError(elementId, err) {
+  const el = document.getElementById(elementId);
+  if (el) el.innerHTML = `<span class="loss">${escapeHtml(err.message || String(err))}</span>`;
+  console.error(err);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => (
+    {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]
+  ));
+}
+
+function numberFrom(inputId) {
+  // parseInt/parseFloat on an empty or junk field yields NaN, which
+  // JSON.stringify turns into null and the API rejects with a 422.
+  const raw = document.getElementById(inputId).value;
+  const n = Number(raw);
+  return raw.trim() === '' || Number.isNaN(n) ? null : n;
 }
 
 function fmt(n) { return Number(n).toLocaleString(undefined, {maximumFractionDigits: 2}); }
 
 /* ---------- ENTRY 01: technical ledger ---------- */
 async function loadTicker(symbol) {
+  try {
   const [priceData, spanData, resData] = await Promise.all([
     api(`/stocks/${symbol}/prices`),
     api(`/stocks/${symbol}/span`),
@@ -519,6 +560,9 @@ async function loadTicker(symbol) {
   currentResistance = resData.days_until_higher;
   renderChart();
   renderSpanReadout();
+  } catch (e) {
+    showError('span-readout', e);
+  }
 }
 
 function overlayData() {
@@ -580,10 +624,13 @@ function renderChart() {
 function renderSpanReadout() {
   const which = document.getElementById('overlay-select').value;
   const data = overlayData();
-  const last = data[data.length - 1];
   const label = which === 'span' ? 'Current span (days held ≤ today)' : 'Days until a higher price appears';
+  if (!data || !data.length) {
+    document.getElementById('span-readout').innerHTML = `<span class="label">${label}:</span> —`;
+    return;
+  }
   document.getElementById('span-readout').innerHTML =
-    `<span class="label">${label}:</span> ${last}`;
+    `<span class="label">${label}:</span> ${data[data.length - 1]}`;
 }
 
 document.getElementById('overlay-select').addEventListener('change', () => {
@@ -602,9 +649,21 @@ document.getElementById('run-sim-btn').addEventListener('click', async () => {
   const symbol = document.getElementById('ticker-select').value;
   const strategy = document.getElementById('strategy-select').value;
   const body = {symbol, strategy};
-  if (strategy === 'fee') body.fee = parseFloat(document.getElementById('fee-input').value);
-  if (strategy === 'k_transactions') body.k = parseInt(document.getElementById('k-input').value);
+  if (strategy === 'fee') {
+    body.fee = numberFrom('fee-input');
+    if (body.fee === null || body.fee < 0) {
+      return showError('sim-readout', new Error('Enter a fee of 0 or more.'));
+    }
+  }
+  if (strategy === 'k_transactions') {
+    body.k = numberFrom('k-input');
+    if (body.k === null || body.k < 0) {
+      return showError('sim-readout', new Error('Enter a whole number of transactions (0 or more).'));
+    }
+    body.k = Math.trunc(body.k);
+  }
 
+  try {
   const result = await api('/analytics/optimal-trades', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
   });
@@ -621,14 +680,21 @@ document.getElementById('run-sim-btn').addEventListener('click', async () => {
     pts.push({x: buy, y: currentPrices[buy]}); colors.push('#8FBB9C');
     pts.push({x: sell, y: currentPrices[sell]}); colors.push('#D98D78');
   });
-  chart.data.datasets[2].data = pts;
-  chart.data.datasets[2].pointBackgroundColor = colors;
-  chart.update();
+  if (chart) {
+    chart.data.datasets[2].data = pts;
+    chart.data.datasets[2].pointBackgroundColor = colors;
+    chart.update();
+  }
+  } catch (e) {
+    showError('sim-readout', e);
+  }
 });
 
 document.getElementById('clear-sim-btn').addEventListener('click', () => {
-  chart.data.datasets[2].data = [];
-  chart.update();
+  if (chart) {
+    chart.data.datasets[2].data = [];
+    chart.update();
+  }
   document.getElementById('sim-readout').textContent = 'Runs against the ticker selected above in Entry 01.';
 });
 
@@ -644,10 +710,10 @@ function addCandidateRow(c = {symbol: '', cost: 3, risk: 2, expected_return: 3})
   const tbody = document.querySelector('#stock-options-table tbody');
   const tr = document.createElement('tr');
   tr.innerHTML = `
-    <td><input type="text" value="${c.symbol}" class="cand-symbol" style="width:80px;"></td>
-    <td><input type="number" value="${c.cost}" class="cand-cost" style="width:60px;"></td>
-    <td><input type="number" value="${c.risk}" class="cand-risk" style="width:60px;"></td>
-    <td><input type="number" value="${c.expected_return}" class="cand-return" style="width:70px;"></td>
+    <td><input type="text" value="${escapeHtml(c.symbol)}" class="cand-symbol" style="width:80px;" maxlength="12"></td>
+    <td><input type="number" min="0" max="200" value="${escapeHtml(c.cost)}" class="cand-cost" style="width:60px;"></td>
+    <td><input type="number" min="0" max="100" value="${escapeHtml(c.risk)}" class="cand-risk" style="width:60px;"></td>
+    <td><input type="number" value="${escapeHtml(c.expected_return)}" class="cand-return" style="width:70px;"></td>
     <td><button class="ghost small remove-row">✕</button></td>`;
   tr.querySelector('.remove-row').addEventListener('click', () => tr.remove());
   tbody.appendChild(tr);
@@ -657,14 +723,28 @@ document.getElementById('add-row-btn').addEventListener('click', () => addCandid
 
 document.getElementById('optimize-btn').addEventListener('click', async () => {
   const rows = [...document.querySelectorAll('#stock-options-table tbody tr')];
+  if (!rows.length) {
+    return showError('optimize-readout', new Error('Add at least one candidate row.'));
+  }
   const stocks = rows.map(r => ({
-    symbol: r.querySelector('.cand-symbol').value.toUpperCase() || 'N/A',
-    cost: parseInt(r.querySelector('.cand-cost').value),
-    risk: parseInt(r.querySelector('.cand-risk').value),
+    symbol: (r.querySelector('.cand-symbol').value || '').trim().toUpperCase() || 'N/A',
+    cost: parseInt(r.querySelector('.cand-cost').value, 10),
+    risk: parseInt(r.querySelector('.cand-risk').value, 10),
     expected_return: parseFloat(r.querySelector('.cand-return').value),
   }));
-  const budget = parseInt(document.getElementById('budget-input').value);
-  const risk_limit = parseInt(document.getElementById('risklimit-input').value);
+  const bad = stocks.find(s => !Number.isFinite(s.cost) || !Number.isFinite(s.risk) || !Number.isFinite(s.expected_return));
+  if (bad) {
+    return showError('optimize-readout', new Error(`Row "${bad.symbol}" has a blank or invalid number.`));
+  }
+  const symbols = stocks.map(s => s.symbol);
+  if (new Set(symbols).size !== symbols.length) {
+    return showError('optimize-readout', new Error('Candidate symbols must be unique.'));
+  }
+  const budget = numberFrom('budget-input');
+  const risk_limit = numberFrom('risklimit-input');
+  if (budget === null || risk_limit === null) {
+    return showError('optimize-readout', new Error('Budget and risk limit are required.'));
+  }
 
   try {
     const result = await api('/portfolio/optimize', {
@@ -684,6 +764,10 @@ document.getElementById('optimize-btn').addEventListener('click', async () => {
 const navSeed = [[0, 500], [2, -120], [4, 300], [6, 80], [9, -60]];
 
 async function seedNav() {
+  // Reset first. Without this, every page refresh replayed the seed
+  // deltas into the same in-memory ledger, so the numbers doubled,
+  // tripled, and so on with each reload.
+  await api('/portfolio/nav/reset', {method: 'POST'});
   for (const [day, delta] of navSeed) {
     await api('/portfolio/nav/update', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({day, delta}),
@@ -694,21 +778,41 @@ async function seedNav() {
 }
 
 document.getElementById('nav-record-btn').addEventListener('click', async () => {
-  const day = parseInt(document.getElementById('nav-day-input').value);
-  const delta = parseFloat(document.getElementById('nav-delta-input').value);
-  await api('/portfolio/nav/update', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({day, delta}),
-  });
-  document.getElementById('nav-readout').innerHTML = `<span class="label">Recorded:</span> day ${day}, delta ${delta}`;
+  const day = numberFrom('nav-day-input');
+  const delta = numberFrom('nav-delta-input');
+  if (day === null || delta === null) {
+    return showError('nav-readout', new Error('Both day and delta are required.'));
+  }
+  try {
+    const result = await api('/portfolio/nav/update', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({day: Math.trunc(day), delta}),
+    });
+    document.getElementById('nav-readout').innerHTML =
+      `<span class="label">Recorded:</span> day ${Math.trunc(day)}, delta ${delta} &nbsp;·&nbsp; ` +
+      `<span class="label">ledger total:</span> ${fmt(result.running_total)}`;
+  } catch (e) {
+    showError('nav-readout', e);
+  }
 });
 
 document.getElementById('nav-query-btn').addEventListener('click', async () => {
-  const start_day = parseInt(document.getElementById('nav-start-input').value);
-  const end_day = parseInt(document.getElementById('nav-end-input').value);
-  const result = await api(`/portfolio/nav/range?start_day=${start_day}&end_day=${end_day}`);
+  const start_day = numberFrom('nav-start-input');
+  const end_day = numberFrom('nav-end-input');
+  if (start_day === null || end_day === null) {
+    return showError('nav-readout', new Error('Both start and end day are required.'));
+  }
+  if (start_day > end_day) {
+    return showError('nav-readout', new Error('Start day must be on or before end day.'));
+  }
+  try {
+  const result = await api(`/portfolio/nav/range?start_day=${Math.trunc(start_day)}&end_day=${Math.trunc(end_day)}`);
   const cls = result.net_change >= 0 ? 'gain' : 'loss';
   document.getElementById('nav-readout').innerHTML =
     `<span class="label">Net change, day ${start_day}→${end_day}:</span> <span class="${cls}">${result.net_change >= 0 ? '+' : ''}${fmt(result.net_change)}</span>`;
+  } catch (e) {
+    showError('nav-readout', e);
+  }
 });
 
 /* ---------- ENTRY 05: diversification tree (MST) ---------- */
@@ -717,7 +821,7 @@ let selectedForDiversify = new Set();
 function renderDiversifyChips() {
   const el = document.getElementById('diversify-chips');
   el.innerHTML = TICKERS.map(t =>
-    `<span class="chip ${selectedForDiversify.has(t) ? 'active' : ''}" data-t="${t}">${t}</span>`
+    `<span class="chip ${selectedForDiversify.has(t) ? 'active' : ''}" data-t="${escapeHtml(t)}">${escapeHtml(t)}</span>`
   ).join('');
   el.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
     const t = chip.dataset.t;
@@ -732,9 +836,14 @@ document.getElementById('diversify-btn').addEventListener('click', async () => {
     document.getElementById('diversify-readout').innerHTML = `<span class="loss">Pick at least two tickers.</span>`;
     return;
   }
-  const result = await api('/analytics/diversify', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({symbols}),
-  });
+  let result;
+  try {
+    result = await api('/analytics/diversify', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({symbols}),
+    });
+  } catch (e) {
+    return showError('diversify-readout', e);
+  }
   drawMst(symbols, result.tree_edges);
   document.getElementById('diversify-readout').innerHTML =
     result.tree_edges.map(e => `${e.stock_a} — ${e.stock_b} &nbsp;<span class="label">|corr|=</span>${e.correlation}`).join('<br>') +
@@ -752,6 +861,7 @@ function drawMst(symbols, edges) {
   let svgContent = '';
   edges.forEach(e => {
     const a = pos[e.stock_a], b = pos[e.stock_b];
+    if (!a || !b) return;  // an edge naming a symbol we didn't lay out
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     svgContent += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#CB9A54" stroke-width="1.5" />`;
     svgContent += `<text x="${mx}" y="${my}" fill="#93A69C" font-size="10" font-family="IBM Plex Mono" text-anchor="middle">${e.correlation}</text>`;
@@ -767,7 +877,7 @@ function drawMst(symbols, edges) {
 /* ---------- ENTRY 06: watchlist (LRU) ---------- */
 function renderWatchlistChips() {
   document.getElementById('watchlist-chips').innerHTML = TICKERS.map(t =>
-    `<span class="chip" data-t="${t}">${t}</span>`
+    `<span class="chip" data-t="${escapeHtml(t)}">${escapeHtml(t)}</span>`
   ).join('');
   document.querySelectorAll('#watchlist-chips .chip').forEach(chip =>
     chip.addEventListener('click', () => viewTicker(chip.dataset.t))
@@ -775,8 +885,13 @@ function renderWatchlistChips() {
 }
 
 async function viewTicker(symbol) {
-  const result = await api(`/watchlist/view/${symbol}`, {method: 'POST'});
-  renderWatchlist(result.recently_viewed);
+  try {
+    const result = await api(`/watchlist/view/${encodeURIComponent(symbol)}`, {method: 'POST'});
+    renderWatchlist(result.recently_viewed);
+  } catch (e) {
+    document.getElementById('watchlist-list').innerHTML =
+      `<li><span class="loss">${escapeHtml(e.message)}</span></li>`;
+  }
 }
 
 function renderWatchlist(list) {
@@ -787,11 +902,20 @@ function renderWatchlist(list) {
 
 /* ---------- ENTRY 07: top movers (heap) ---------- */
 async function loadMovers() {
-  const result = await api('/stocks/movers/top?k=3');
-  document.getElementById('gainers-body').innerHTML = result.gainers.map(([s, p]) =>
-    `<tr><td>${s}</td><td class="gain">+${p}%</td></tr>`).join('');
-  document.getElementById('losers-body').innerHTML = result.losers.map(([s, p]) =>
-    `<tr><td>${s}</td><td class="loss">${p}%</td></tr>`).join('');
+  // A flat/down tape can put a negative number in the "gainers" column;
+  // the old code prefixed a literal '+' and rendered "+-3.2%".
+  const cell = (p) => `<td class="${p >= 0 ? 'gain' : 'loss'}">${p > 0 ? '+' : ''}${p}%</td>`;
+  try {
+    const result = await api('/stocks/movers/top?k=3');
+    document.getElementById('gainers-body').innerHTML = result.gainers.map(([s, p]) =>
+      `<tr><td>${escapeHtml(s)}</td>${cell(p)}</tr>`).join('');
+    document.getElementById('losers-body').innerHTML = result.losers.map(([s, p]) =>
+      `<tr><td>${escapeHtml(s)}</td>${cell(p)}</tr>`).join('');
+  } catch (e) {
+    document.getElementById('gainers-body').innerHTML =
+      `<tr><td colspan="2" class="loss">${escapeHtml(e.message)}</td></tr>`;
+    document.getElementById('losers-body').innerHTML = '';
+  }
 }
 document.getElementById('movers-refresh-btn').addEventListener('click', loadMovers);
 
@@ -800,14 +924,25 @@ async function init() {
   const {tickers} = await api('/stocks');
   TICKERS = tickers;
   document.getElementById('stat-tickers').textContent = tickers.length;
-  document.getElementById('ticker-select').innerHTML = tickers.map(t => `<option value="${t}">${t}</option>`).join('');
-  await loadTicker(tickers[0]);
+  document.getElementById('ticker-select').innerHTML =
+    tickers.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   renderDiversifyChips();
   renderWatchlistChips();
+  if (tickers.length) await loadTicker(tickers[0]);
   await seedNav();
   await loadMovers();
 }
-init();
+
+// init() used to be fired bare. If the API was unreachable the rejection
+// went unhandled and the page just sat there looking empty with no hint
+// that anything had gone wrong.
+init().catch(e => {
+  console.error(e);
+  document.body.insertAdjacentHTML('afterbegin',
+    `<div style="background:#D98D78;color:#12211D;padding:12px 28px;font-family:'IBM Plex Mono',monospace;font-size:13px;">
+       Could not load PortLedger data: ${escapeHtml(e.message)} — is the FastAPI server running on this origin?
+     </div>`);
+});
 </script>
 </body>
 </html>
