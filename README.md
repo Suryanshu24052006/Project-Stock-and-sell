@@ -2,7 +2,7 @@
 
 **A stock & portfolio management engine where every feature is a data structure doing its actual job — not a toy problem bolted onto a CRUD app.**
 
-![CI](https://github.com/YOUR_USERNAME/portledger/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/Suryanshu24052006/Project-Stock-and-sell/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -31,14 +31,14 @@ The trade simulator alone covers five LeetCode "Best Time to Buy and Sell Stock"
 
 - **Backend:** Python + FastAPI, Pydantic v2 models, auto-generated OpenAPI docs at `/docs`
 - **Frontend:** single-file vanilla JS + Chart.js dashboard, no build step, served by FastAPI's `StaticFiles`
-- **Tests:** pytest — 52 tests covering every DSA module in isolation plus full API integration tests
+- **Tests:** pytest — 106 tests covering every DSA module in isolation (including randomized cross-checks against slow reference implementations) plus full API integration tests
 - **CI:** GitHub Actions, matrix-tested on Python 3.10 / 3.11 / 3.12
 
 ## Getting started
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/portledger.git
-cd portledger
+git clone https://github.com/Suryanshu24052006/Project-Stock-and-sell.git
+cd Project-Stock-and-sell
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -62,14 +62,14 @@ All price data is synthetic and seeded (`app/data/seed_data.py`), so both the ap
 ## Project structure
 
 ```
-portledger/
+Project-Stock-and-sell/
 ├── app/
 │   ├── main.py                  FastAPI app + static frontend mount
-│   ├── models.py                Pydantic request/response schemas
+│   ├── models.py                Pydantic request/response schemas (input caps live here)
 │   ├── data/seed_data.py        Reproducible synthetic price history
 │   ├── dsa/                     The seven structures, unit-testable in isolation
 │   └── routers/                 stocks · portfolio · analytics · watchlist
-├── tests/                       52 tests: one file per DSA module + API integration
+├── tests/                       106 tests: one file per DSA module + API integration
 ├── frontend/index.html          Dashboard — one section per feature
 ├── .github/workflows/ci.yml     Matrix-tested CI
 └── requirements.txt
