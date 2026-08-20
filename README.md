@@ -2,7 +2,7 @@
 
 **A stock & portfolio management engine where every feature is a data structure doing its actual job — not a toy problem bolted onto a CRUD app.**
 
-![CI](https://github.com/Suryanshu24052006/Project-Stock-and-sell/actions/workflows/ci.yml/badge.svg)
+
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
