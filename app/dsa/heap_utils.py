@@ -7,7 +7,13 @@ from typing import Dict, List, Tuple
 
 
 def top_gainers(stocks: Dict[str, float], k: int) -> List[Tuple[str, float]]:
-    """Top-k by value, largest first, keeping only a size-k min-heap."""
+    """Top-k by value, largest first, keeping only a size-k min-heap.
+
+    k <= 0 returns an empty list. It used to raise IndexError: with k == 0
+    the `len(heap) < k` branch is never taken, so the very first symbol
+    fell through to `heap[0]` on an empty heap."""
+    if k <= 0:
+        return []
     heap: List[Tuple[float, str]] = []
     for symbol, pct_change in stocks.items():
         if len(heap) < k:

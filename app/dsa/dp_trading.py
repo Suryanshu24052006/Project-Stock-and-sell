@@ -97,6 +97,8 @@ def max_profit_fee(prices: List[float], fee: float) -> float:
     Unlimited transactions, flat fee charged per completed round trip
     (LC 714). Two-state cash/hold DP. O(n) time, O(1) space.
     """
+    if fee < 0:
+        raise ValueError(f"fee must be non-negative, got {fee}")
     if not prices:
         return 0.0
 
@@ -114,6 +116,8 @@ def max_profit_k_transactions(prices: List[float], k: int) -> float:
     can no longer bind, so it degrades to the unlimited case to avoid
     needless O(nk) work. Otherwise, O(n*k) DP over per-k cash/hold pairs.
     """
+    if k < 0:
+        raise ValueError(f"k must be non-negative, got {k}")
     n = len(prices)
     if n == 0 or k == 0:
         return 0.0

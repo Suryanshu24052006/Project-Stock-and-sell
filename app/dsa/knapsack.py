@@ -33,7 +33,24 @@ def optimize_portfolio(
     equality problems that come from reconstructing via dp[i] != dp[i-1].
 
     O(n * budget * risk_limit) time and space.
+
+    Negative budgets/limits used to sail straight into `range(budget + 1)`,
+    which is empty, so `dp[n][budget][risk_limit]` then indexed backwards
+    into the table and returned a confidently wrong number instead of
+    failing. Negative costs would break the 0/1 invariant the same way.
     """
+    if budget < 0 or risk_limit < 0:
+        raise ValueError(
+            f"budget and risk_limit must be non-negative, "
+            f"got budget={budget}, risk_limit={risk_limit}"
+        )
+    for s in stocks:
+        if s.cost < 0 or s.risk < 0:
+            raise ValueError(
+                f"{s.symbol}: cost and risk must be non-negative, "
+                f"got cost={s.cost}, risk={s.risk}"
+            )
+
     n = len(stocks)
     dp = [[[0.0] * (risk_limit + 1) for _ in range(budget + 1)] for _ in range(n + 1)]
     take = [[[False] * (risk_limit + 1) for _ in range(budget + 1)] for _ in range(n + 1)]
